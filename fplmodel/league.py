@@ -111,14 +111,22 @@ def simulate_league(
     from .simulate import simulate_xi
 
     entries = {"me": me} | {f"rival_{k}": v for k, v in rivals.items()}
+    known = set(detail["id"])
+    # Simulate the UNION of every entry's players in one call, then sum per
+    # entry. Simulating each entry separately with a shared seed does not
+    # share anything: the RNG stream diverges as soon as two XIs differ, so a
+    # player both sides own got independent draws (measured corr -0.01 for
+    # Haaland across two XIs) and nothing cancelled.
+    union = sorted({i for s in entries.values() for i in s["xi"] if i in known})
+    _, per = simulate_xi(detail, union, union[0], n_sims=n_sims, seed=seed)
     totals = {}
     for key, state in entries.items():
-        xi = [i for i in state["xi"] if i in set(detail["id"])]
+        xi = [i for i in state["xi"] if i in known]
         if len(xi) < 8 or state["captain"] not in xi:
             totals[key] = None
             continue
-        t, _ = simulate_xi(detail, xi, state["captain"], n_sims=n_sims, seed=seed)
-        totals[key] = t
+        extra = 2.0 if state.get("chip") == "3xc" else 1.0
+        totals[key] = sum(per[i] for i in xi) + extra * per[state["captain"]]
 
     mine = totals["me"]
     out = {"mean": round(float(mine.mean()), 1)}

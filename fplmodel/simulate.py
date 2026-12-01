@@ -90,7 +90,7 @@ def simulate_xi(
             pts += bon * on
 
             mult = (3.0 if triple else 2.0) if pid == captain else 1.0
-            per_player[pid] = pts
+            per_player[pid] = per_player.get(pid, 0.0) + pts   # doubles: sum both fixtures
             totals += pts * mult
 
     return totals, per_player
