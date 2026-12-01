@@ -80,8 +80,9 @@ Nothing is assumed to start. Three quantities:
 
 - **P(start)** — prior-season start rate, shrunk toward a low prior when
   the sample is thin (`λ = mins / (mins + 900)`), overridden by
-  `chance_of_playing_next_round` and hard-zeroed on injury flags. Once the
-  season is underway, current-season starts progressively take over.
+  `chance_of_playing_next_round` and hard-zeroed on injury flags. From GW4
+  a logistic on recent starts (last game, half-life-2 rate, sub flag,
+  season and prior rates) takes over; see calibration §4.
 - **P(60+ | start)** — logistic on mean minutes-per-start, centred at 62.
   A player averaging 64 min/start is far likelier to be hooked before the
   60-minute threshold than one averaging 88.

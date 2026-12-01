@@ -55,9 +55,12 @@ Kelih's actual gameweeks against what was projected for the XI he fielded:
 | 9 | 63.0 | 46.0 | 0.73 | yes |
 | 10 | 68.6 | 52.0 | 0.76 | yes |
 | 11 | 73.4 | 43.0 | 0.59 | no |
+| 12 | 66.1 | 77.0 | 1.16 | yes |
 
 Four undershoots in four, mean ratio 0.67, and two outside an interval
-built to miss one in five. So the *level* is biased high and the
+built to miss one in five. GW12 (read from the entry, not inferred) was the
+first non-chip week above projection; with it the mean is 0.77 and four of
+five non-chip weeks still undershoot, so the bias stands. So the *level* is biased high and the
 simulated spread is too tight, even though the *ranking* is sound.
 
 Not corrected by a fitted fudge factor: n=4 is too thin, and scaling the
@@ -66,3 +69,31 @@ already names -- bonus modelled from realised history rather than BPS
 mechanics, no rotation or European-fatigue term, and an unverified
 `DEFCON_THRESHOLD`. Actuals above are inferred from per-element
 `event_points` for the XI believed fielded, not read from the entry.
+
+## 4. Start probability: recency beats the season rate (added GW13)
+
+`p_start` was the season-to-date start fraction, so a player benched for
+his last two games still read as a ~75% starter (Schade, GW11-12) and one
+who had just won his place read as fringe (Longstaff, 19% before starting
+GW12). `season.recent_start_prob` replaces it with a logistic on last-game
+start, a half-life-2 weighted start rate, last-3 rate, a came-on-as-sub
+flag, season rate and prior-season rate, fitted only on rounds before the
+one predicted. Availability flags still override it.
+
+Strictly out-of-sample through `backtest.project`, GW4-12 (GW3 has no
+training rounds and falls back):
+
+| | before | after |
+|---|---|---|
+| start Brier | 0.151 | 0.127 |
+| full-pool Spearman | 0.495 | 0.557 (better in 9 of 9) |
+| full-pool Pearson | 0.421 | 0.449 |
+| Spearman, 3.0-7.5 band | 0.120 | 0.141 |
+| Spearman, top 60 | 0.140 | 0.083 |
+| top-60 actual/projected | 0.865 | 0.891 |
+
+It finds who will play. It does not fix ordering inside a squad, and is
+no better (noisy, probably worse) among the top 60. It explains only a
+sliver of the high bias. Known side effect: a nailed starter caps near
+0.91, because the training labels include late injuries that live flags
+would also catch -- a uniform trim on regulars, not a ranking change.

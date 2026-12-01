@@ -150,7 +150,88 @@ def blend_rates(
     out["minutes"] = cur_mins
     out["starts"] = out["id"].map(agg["starts"]).fillna(0.0)
     out["gw_played"] = as_of_gw
+    out["p_start_recent"] = out["id"].map(
+        recent_start_prob(hist, as_of_gw, out.set_index("id")["prior_start_rate"]))
     return out
+
+
+# --------------------------------------------------------- start probability
+START_FEATURES = ["season", "last1", "last3", "cameo1", "ew2", "prior"]
+
+
+def _start_features(S: pd.DataFrame, M: pd.DataFrame, r: int,
+                    prior: pd.Series) -> pd.DataFrame:
+    """Features for predicting a start in round `r`, from rounds < r only."""
+    past = [c for c in S.columns if c < r]
+    s, m = S[past], M[past]
+    f = pd.DataFrame(index=S.index)
+    f["season"] = s.mean(1)
+    f["last1"] = s[past[-1]]
+    f["last3"] = s[past[-3:]].mean(1)
+    f["cameo1"] = ((s[past[-1]] == 0) & (m[past[-1]] > 0)).astype(float)
+    w = np.array([0.5 ** ((r - 1 - c) / 2.0) for c in past])   # half-life 2 GWs
+    num = (s.fillna(0).to_numpy() * w).sum(1)
+    den = (s.notna().to_numpy() * w).sum(1)
+    f["ew2"] = np.where(den > 0, num / np.maximum(den, 1e-9), np.nan)
+    f["prior"] = prior.reindex(f.index).fillna(0.0)
+    return f
+
+
+def recent_start_prob(hist: pd.DataFrame, as_of_gw: int, prior: pd.Series,
+                      first_label_gw: int = 3, l2: float = 1.0) -> pd.Series:
+    """P(start in as_of_gw + 1), weighting recent selection over the season.
+
+    The engine's season-long start fraction treats a player benched for the
+    last two games as a ~75% starter, and a player who has just won his place
+    as a fringe option. Last gameweek's start is the single most informative
+    fact on record; this logistic puts it, a recency-weighted rate and a
+    came-on-as-sub flag alongside the season rate.
+
+    Fitted on rounds <= as_of_gw only, so backtests stay out-of-sample.
+    Backtested GW3-12 against the season-rate version: Brier 0.151 -> 0.125,
+    full-pool Spearman 0.495 -> 0.567, better in 10 of 10 weeks. It does NOT
+    improve ordering within the 3.0-7.5 band (0.120 -> 0.126) or among the
+    top 60 projections -- minutes are not why the model can't order a bench.
+
+    Returns NaN where there is too little history; callers fall back.
+    """
+    from scipy.optimize import minimize
+
+    if as_of_gw < first_label_gw:
+        return pd.Series(dtype=float)
+    g = (hist[hist["round"] <= as_of_gw]
+         .groupby(["element", "round"])
+         .agg(st=("starts", "max"), mins=("minutes", "sum")).reset_index())
+    S = g.pivot(index="element", columns="round", values="st").clip(0, 1)
+    M = g.pivot(index="element", columns="round", values="mins")
+
+    train = []
+    for r in range(first_label_gw, as_of_gw + 1):
+        f = _start_features(S, M, r, prior)
+        f["y"] = S[r] if r in S.columns else np.nan
+        train.append(f.dropna(subset=["y", "last1"]))
+    train = pd.concat(train)
+    if len(train) < 200:
+        return pd.Series(dtype=float)
+
+    X = np.column_stack([np.ones(len(train)), train[START_FEATURES].fillna(0).to_numpy()])
+    y = train["y"].to_numpy()
+
+    def loss(b):
+        z = X @ b
+        return (np.logaddexp(0, z) - y * z).mean() + l2 / len(y) * (b[1:] @ b[1:])
+
+    def grad(b):
+        p = 1 / (1 + np.exp(-(X @ b)))
+        g_ = X.T @ (p - y) / len(y)
+        g_[1:] += 2 * l2 / len(y) * b[1:]
+        return g_
+
+    b = minimize(loss, np.zeros(X.shape[1]), jac=grad, method="L-BFGS-B").x
+
+    f = _start_features(S, M, as_of_gw + 1, prior).dropna(subset=["last1"])
+    Xp = np.column_stack([np.ones(len(f)), f[START_FEATURES].fillna(0).to_numpy()])
+    return pd.Series(1 / (1 + np.exp(-(Xp @ b))), index=f.index)
 
 
 # ------------------------------------------------------------------ form

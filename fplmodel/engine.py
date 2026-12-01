@@ -52,6 +52,11 @@ def minutes_model(df: pd.DataFrame) -> pd.DataFrame:
         conf = gw_played / (gw_played + C.ROLE_PRIOR_GAMES)
         out["p_start"] = (1 - conf) * out["p_start"] + conf * current
 
+    # Recency-weighted estimate from season.recent_start_prob, where present.
+    if "p_start_recent" in out.columns:
+        rec = pd.to_numeric(out["p_start_recent"], errors="coerce")
+        out["p_start"] = np.where(rec.notna(), rec, out["p_start"])
+
     # Availability override.
     chance = out["chance_of_playing_next_round"]
     out.loc[chance.notna(), "p_start"] *= chance[chance.notna()] / 100.0
