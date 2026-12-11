@@ -21,6 +21,9 @@ def optimise_squad(
     locked: list[int] | None = None,
     banned: list[int] | None = None,
     captain_col: str | None = None,
+    current: list[int] | None = None,
+    max_changes: int | None = None,
+    sell_price: dict[int, int] | None = None,
 ) -> dict:
     """Pick the optimal 15, XI, captain and bench order.
 
@@ -35,6 +38,8 @@ def optimise_squad(
     score = dict(zip(ids, df[score_col]))
     cap_score = dict(zip(ids, df[cap_col]))
     price = dict(zip(ids, df["price"]))
+    # Owned players count at what they sell for, not their market price.
+    price.update({i: v for i, v in (sell_price or {}).items() if i in price})
     pos = dict(zip(ids, df["pos"]))
     club = dict(zip(ids, df["team"]))
 
@@ -75,6 +80,9 @@ def optimise_squad(
     for i in banned or []:
         if i in sq:
             prob += sq[i] == 0
+    # Transfer limit: keep at least 15 - max_changes of the current squad.
+    if current is not None and max_changes is not None:
+        prob += pulp.lpSum(sq[i] for i in current if i in sq) >= C.SQUAD_SIZE - max_changes
 
     prob.solve(pulp.PULP_CBC_CMD(msg=0))
     if pulp.LpStatus[prob.status] != "Optimal":
